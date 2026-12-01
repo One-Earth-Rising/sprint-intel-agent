@@ -82,7 +82,7 @@ Generate the sprint briefing for ${new Date().toLocaleDateString()}.`;
             'anthropic-version': '2023-06-01'
         },
         body: JSON.stringify({
-            model: 'claude-sonnet-4-5',
+            model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
             max_tokens: 4000,
             stream: true,
             system: SYSTEM_PROMPT,

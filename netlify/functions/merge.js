@@ -103,7 +103,7 @@ Produce the initial knowledge base now. Today is ${new Date().toISOString().spli
             'anthropic-version': '2023-06-01'
         },
         body: JSON.stringify({
-            model: 'claude-sonnet-4-5',
+            model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
             max_tokens: 8000,
             stream: true,
             system: MERGE_SYSTEM,

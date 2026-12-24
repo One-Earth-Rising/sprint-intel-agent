@@ -2,6 +2,7 @@
 // Streams Claude's response (re-written KB) back to the browser.
 
 import { validateToken } from './auth.js';
+import { logAiUsage, trackStream } from './ai_usage.js';
 
 const MERGE_SYSTEM = `You are the OGA Ecosystem Knowledge Base maintainer for Jan, CEO of One Earth Rising (OER). You maintain ONE canonical, compact knowledge base document that captures the current state of his work across all conversations and workstreams.
 
@@ -50,7 +51,7 @@ CRITICAL RULES:
 - If the new handover contradicts the KB, the handover wins (it's newer)
 - Stay terse — every sentence must earn its place`;
 
-export default async (req) => {
+export default async (req, context) => {
     const token = req.headers.get('authorization')?.replace('Bearer ', '');
     if (!validateToken(token)) {
         return new Response(JSON.stringify({ error: 'Unauthorized' }), {
@@ -95,6 +96,8 @@ ${newHandover}
 
 Produce the initial knowledge base now. Today is ${new Date().toISOString().split('T')[0]}.`;
 
+    const model = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5';
+    const startedAt = Date.now();
     const claudeRes = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -103,7 +106,7 @@ Produce the initial knowledge base now. Today is ${new Date().toISOString().spli
             'anthropic-version': '2023-06-01'
         },
         body: JSON.stringify({
-            model: process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-5',
+            model,
             max_tokens: 8000,
             stream: true,
             system: MERGE_SYSTEM,
@@ -113,12 +116,17 @@ Produce the initial knowledge base now. Today is ${new Date().toISOString().spli
 
     if (!claudeRes.ok) {
         const errText = await claudeRes.text();
+        await logAiUsage({ purpose: 'knowledge_merge', model, requests: 0, status: 'error', http_status: claudeRes.status, latency_ms: Date.now() - startedAt });
         return new Response(JSON.stringify({ error: `Claude API: ${errText}` }), {
             status: claudeRes.status, headers: { 'Content-Type': 'application/json' }
         });
     }
 
-    return new Response(claudeRes.body, {
+    // Cost tracking: copy the stream, read token usage from the copy after the reply is sent.
+    const tracked = trackStream(claudeRes, { purpose: 'knowledge_merge', model, startedAt });
+    context?.waitUntil?.(tracked.done);
+
+    return new Response(tracked.body, {
         status: 200,
         headers: {
             'Content-Type': 'text/event-stream',
